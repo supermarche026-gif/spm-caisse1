@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>LS POS — Administration</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<style>
+*{box-sizing:border-box;font-family:'Segoe UI',Roboto,Arial,sans-serif}body{margin:0;background:#0d1117;color:#fff;padding:12px}
+h1{font-size:18px;color:#58a6ff;margin:0 0 10px}input,button,select{padding:9px 12px;border-radius:8px;border:1px solid #2e3846;background:#161b22;color:#fff;font-size:15px}
+button{cursor:pointer}.b{background:#0066cc;border:0}.g{background:#1e8e3e;border:0}.r{background:#d93025;border:0}.s{background:#37474f;border:0}
+.card{background:#1f2630;border:1px solid #2e3846;border-radius:10px;padding:12px;margin-bottom:10px}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.t{font-size:12px;color:#9aa5b4}.ok{color:#3fb950}.ko{color:#ff7b72}
+#login{max-width:340px;margin:60px auto}#login input{width:100%;margin-bottom:8px}
+</style></head><body>
+<div id="login" class="card"><h1>Administration</h1><input id="em" type="email" placeholder="E-mail"><input id="pw" type="password" placeholder="Mot de passe"><button class="b" style="width:100%" id="go">Connexion</button><div id="err" class="ko t" style="margin-top:8px"></div></div>
+<div id="app" style="display:none"><div style="display:flex;justify-content:space-between;align-items:center"><h1>Clients</h1><button class="s" id="out">Déconnexion</button></div>
+<div class="row" style="margin:0 0 10px"><input id="q" placeholder="Rechercher…" style="flex:1"><button class="s" id="rf">↻</button></div><div id="list"></div></div>
+<script>
+const sb=supabase.createClient(SAAS_CONFIG.SUPABASE_URL,SAAS_CONFIG.SUPABASE_ANON_KEY);
+const $=id=>document.getElementById(id);let rows=[];
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const fd=d=>d?new Date(d).toLocaleDateString('fr-FR'):'—';
+async function boot(){
+  const {data:{session}}=await sb.auth.getSession(); if(!session)return;
+  const r=await sb.rpc('my_status');
+  if(r.error||!r.data||r.data.role!=='admin'||!r.data.is_active){await sb.auth.signOut();$('err').textContent='Accès refusé.';return}
+  $('login').style.display='none';$('app').style.display='block';load();
+}
+async function load(){const r=await sb.rpc('admin_list_clients');if(r.error){alert(r.error.message);return}rows=r.data;draw()}
+function draw(){
+  const q=$('q').value.toLowerCase(),L=$('list');L.replaceChildren();
+  rows.filter(c=>(c.email+' '+(c.shop_name||'')).toLowerCase().includes(q)).forEach(c=>{
+    const k=el('div','card');
+    k.append(el('b',null,c.shop_name||'(sans nom)'),el('div','t',c.email+(c.role==='admin'?' · ADMIN':'')));
+    const s=el('div','t');s.append('Compte : ',el('span',c.is_active?'ok':'ko',c.is_active?'actif':'désactivé'),' · Licence : ',
+      el('span',c.licensed?'ok':'ko',c.licensed?'valide':'aucune/expirée'),' · '+(c.plan||'—')+' · jusqu\'au '+fd(c.expires_at));k.append(s);
+    const a=el('div','row');
+    const act=el('button',c.is_active?'r':'g',c.is_active?'Désactiver':'Activer');act.onclick=()=>run('admin_set_active',{p_user:c.id,p_active:!c.is_active});
+    const gr=el('button','b','Accorder licence');gr.onclick=()=>{const d=parseInt(prompt('Durée en jours (ex. 30, 365)','30'),10);if(!d)return;
+      const p=prompt('Formule','standard')||'standard';run('admin_grant_license',{p_user:c.id,p_plan:p,p_days:d})};
+    const rv=el('button','s','Révoquer licences');rv.onclick=()=>confirm('Révoquer toutes les licences ?')&&run('admin_revoke_licenses',{p_user:c.id});
+    a.append(act,gr,rv);k.append(a);L.append(k)});
+}
+async function run(fn,args){const r=await sb.rpc(fn,args);if(r.error)alert(r.error.message);load()}
+$('go').onclick=async()=>{const r=await sb.auth.signInWithPassword({email:$('em').value.trim(),password:$('pw').value});if(r.error){$('err').textContent=r.error.message;return}boot()};
+$('out').onclick=async()=>{await sb.auth.signOut();location.reload()};$('rf').onclick=load;$('q').oninput=draw;boot();
+</script></body></html>
